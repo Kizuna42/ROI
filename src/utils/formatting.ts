@@ -1,11 +1,12 @@
 export class FormattingUtils {
   static formatCurrency(amount: number, locale: string = 'ja-JP', currency: string = 'JPY'): string {
+    if (!Number.isFinite(amount)) return '算出不可';
     return new Intl.NumberFormat(locale, {
       style: 'currency',
       currency: currency,
       minimumFractionDigits: 0,
       maximumFractionDigits: 0
-    }).format(amount);
+    }).format(Math.abs(amount) < 0.5 ? 0 : amount);
   }
 
   static formatPercentage(value: number, decimals: number = 1): string {
@@ -35,25 +36,16 @@ export class FormattingUtils {
   }
 
   static formatMonths(months: number): string {
-    if (Number.isNaN(months)) {
-      return '算出不可';
-    }
-    if (months === Infinity) {
-      return '回収不可';
-    }
-    if (months < 1) {
-      return '1ヶ月未満';
-    } else if (months < 12) {
-      return `${Math.ceil(months)}ヶ月`;
-    } else {
-      const years = Math.floor(months / 12);
-      const remainingMonths = Math.ceil(months % 12);
-      if (remainingMonths === 0) {
-        return `${years}年`;
-      } else {
-        return `${years}年${remainingMonths}ヶ月`;
-      }
-    }
+    if (months === Infinity) return '回収不可';
+    if (!Number.isFinite(months) || months < 0) return '算出不可';
+    if (months === 0) return '回収不要';
+    if (months < 1) return '1ヶ月未満';
+
+    const rounded = Math.ceil(months - 4 * Number.EPSILON * months);
+    const years = Math.floor(rounded / 12);
+    const remainder = rounded % 12;
+    if (years === 0) return `${rounded}ヶ月`;
+    return remainder === 0 ? `${years}年` : `${years}年${remainder}ヶ月`;
   }
 
   static formatDate(date: Date, locale: string = 'ja-JP'): string {
@@ -148,7 +140,8 @@ export class FormattingUtils {
   }
 
   static formatCurrencyCompact(amount: number): string {
-    const sign = amount < 0 ? '-' : '';
+    if (!Number.isFinite(amount)) return '算出不可';
+    const sign = amount <= -0.5 ? '-' : '';
     const abs = Math.abs(amount);
     if (abs >= 100000000) {
       return `${sign}${(abs / 100000000).toFixed(1)}億円`;

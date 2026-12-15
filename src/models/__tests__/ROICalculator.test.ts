@@ -154,3 +154,88 @@ describe('ROICalculator labor reduction rates', () => {
     expect(ROICalculator.combineReductionRates([-20, Number.NaN, undefined])).toBe(0);
   });
 });
+
+describe('cash flow boundaries', () => {
+  it('caps efficiency and quality savings together and separates other benefits from expenses', () => {
+    const results = ROICalculator.calculate(createInputs({ efficiencyGains: { automationPercentage: 100 } }));
+    expect(results.annualSavings).toBe(57_600_000 + 800_000);
+    expect(results.annualCostSavings).toBe(57_600_000);
+    expect(results.annualOtherBenefits).toBe(800_000);
+    expect(results.costComparison).toEqual({ current: 58_700_000, withSolution: 1_850_000, savings: 56_850_000 });
+    expect(results.netAnnualBenefit).toBe(57_650_000);
+  });
+
+  it('limits quality savings even without efficiency gains', () => {
+    const results = ROICalculator.calculate(createInputs({
+      efficiencyGains: { automationPercentage: 0, workHourReduction: 0, personnelReduction: 0 },
+      businessMetrics: { errorRate: 90, reworkRate: 90 },
+    }));
+    expect(results.annualSavings).toBe(58_400_000);
+  });
+
+  it('treats 3% savings on 57.6M against 144k/month as exact break-even', () => {
+    const results = ROICalculator.calculate(createInputs({
+      efficiencyGains: { automationPercentage: 3, workHourReduction: 0, personnelReduction: 0 },
+      qualityImprovements: { errorReduction: 0, reworkReduction: 0 },
+      otherBenefits: { opportunityLossReduction: 0, scalabilityImprovement: 0 },
+      operationalCosts: { monthlySubscription: 144_000, maintenanceCost: 0, supportCost: 0 },
+    }));
+    expect(results.netAnnualBenefit).toBe(0);
+    expect(results.paybackPeriodMonths).toBe(Infinity);
+    expect(results.irr).toBeNaN();
+    expect(results.npv).toBe(-3_000_000);
+    expect(results.costComparison.savings).toBe(0);
+  });
+
+  it('uses the selected horizon and separates current cost savings from other benefits', () => {
+    const results = ROICalculator.calculate(createInputs({
+      basicInfo: { analysisYears: 2 },
+      humanResources: { averageHourlyWage: 0 },
+      otherBenefits: { opportunityLossReduction: 2_750_000, scalabilityImprovement: 0 },
+    }));
+    expect(results.costComparison.withSolution).toBe(1_850_000);
+    expect(results.costComparison.savings).toBe(-750_000);
+    expect(results.roi).toBeCloseTo(100 / 3);
+    expect(results.roi3Year).toBe(100);
+    expect(results.roi5Year).toBeCloseTo(700 / 3);
+    expect(results.discountRate).toBe(0.08);
+    expect(results.npv).toBeCloseTo(-3_000_000 + 2_000_000 / 1.08 + 2_000_000 / 1.08 ** 2);
+    expect(results.cumulativeSavings).toEqual([-1_000_000, 1_000_000]);
+    expect(results.monthlySavings).toEqual(Array(24).fill(2_000_000 / 12));
+    expect(results.paybackPeriodMonths).toBe(18);
+  });
+
+  it('finds the valid one-year rate even near -100%', () => {
+    const results = ROICalculator.calculate(createInputs({
+      basicInfo: { analysisYears: 1 },
+      humanResources: { averageHourlyWage: 0 },
+      initialInvestment: { systemCost: 19_999_000_000 },
+      otherBenefits: { opportunityLossReduction: 750_001, scalabilityImprovement: 0 },
+    }));
+    expect(results.irr).toBeCloseTo(-99.999999995, 10);
+  });
+});
+
+describe('ROICalculator.calculateSensitivity', () => {
+  it('varies one input at a time, preserves the base and respects percentage and count limits', () => {
+    const inputs = createInputs({
+      humanResources: { employeeCount: 3 },
+      efficiencyGains: { automationPercentage: 90 },
+      qualityImprovements: { errorReduction: 100 },
+    });
+    const original = structuredClone(inputs);
+    const rows = ROICalculator.calculateSensitivity(inputs);
+    expect(rows.map(row => row.values)).toEqual([
+      [35_000, 42_500, 50_000, 57_500, 65_000],
+      [1_400_000, 1_700_000, 2_000_000, 2_300_000, 2_600_000],
+      [63, 76.5, 90, 100, 100],
+      [70, 85, 100, 100, 100],
+      [2, 3, 3, 3, 4],
+    ]);
+    const baseline = ROICalculator.calculate(original);
+    for (const row of rows) expect(row.results[2]).toEqual(baseline);
+    expect(rows[0].results[4].netAnnualBenefit).toBeCloseTo(baseline.netAnnualBenefit - 15_000 * 12);
+    expect(rows[1].results[4].initialInvestmentTotal).toBe(baseline.initialInvestmentTotal + 600_000);
+    expect(inputs).toEqual(original);
+  });
+});

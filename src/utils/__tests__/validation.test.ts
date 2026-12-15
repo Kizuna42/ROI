@@ -28,3 +28,16 @@ describe('ValidationUtils.validateROIInputs', () => {
     expect(errors.map((e) => e.field)).toContain('efficiencyGains.automationPercentage');
   });
 });
+
+it('requires a whole employee count and a numeric value for financial inputs', () => {
+  const inputs = createInputs({ humanResources: { employeeCount: 1.5 } });
+  expect(ValidationUtils.validateROIInputs(inputs).map(e => e.field)).toContain('humanResources.employeeCount');
+  const malformed = createInputs();
+  Object.assign(malformed.operationalCosts, { maintenanceCost: '100000' });
+  expect(ValidationUtils.validateROIInputs(malformed).map(e => e.field)).toContain('operationalCosts.maintenanceCost');
+});
+
+it('rejects finite values that overflow yen calculations', () => {
+  const inputs = createInputs({ operationalCosts: { monthlySubscription: 1e308 } });
+  expect(ValidationUtils.validateROIInputs(inputs).map(e => e.field)).toContain('operationalCosts.monthlySubscription');
+});

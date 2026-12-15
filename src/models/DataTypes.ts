@@ -72,6 +72,10 @@ export interface ROIInputs {
 export interface ROIResults {
   initialInvestmentTotal: number;
   annualOperationalCost: number;
+  annualCostSavings: number;
+  annualOtherBenefits: number;
+  discountRate: number;
+  roi: number;
   annualSavings: number;
   netAnnualBenefit: number;
   paybackPeriodMonths: number;
@@ -94,6 +98,7 @@ export interface ExecutiveSummary {
     initialInvestment: number;
     annualSavings: number;
     paybackPeriod: number;
+    roi: number;
     roi3Year: number;
   };
   strategicValue: {
