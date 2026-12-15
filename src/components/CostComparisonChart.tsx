@@ -1,98 +1,31 @@
-import React from 'react';
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from 'recharts';
-import { ROIResults } from '../models/DataTypes';
-import { FormattingUtils } from '../utils/formatting';
+import type { ROIResults } from '../models/DataTypes';
+import { FormattingUtils as fmt } from '../utils/formatting';
 
-interface CostComparisonChartProps {
-  results: ROIResults;
-}
-
-const CostComparisonChart: React.FC<CostComparisonChartProps> = ({ results }) => {
-  const { costComparison } = results;
-
-  const data = [
-    {
-      name: '現在のコスト',
-      現在: costComparison.current,
-      導入後: 0,
-      削減額: 0
-    },
-    {
-      name: '導入後のコスト',
-      現在: 0,
-      導入後: costComparison.withSolution,
-      削減額: 0
-    },
-    {
-      name: '年間削減額',
-      現在: 0,
-      導入後: 0,
-      削減額: costComparison.savings
-    }
-  ];
-
+const money = fmt.formatCurrency;
+export default function CostComparisonChart({ results: r }: { results: ROIResults }) {
+  const { current, withSolution, savings } = r.costComparison;
+  const max = Math.max(current, withSolution, 1);
   return (
-    <div className="card">
-      <div className="card-header">
-        <h3 className="card-title">コスト比較分析</h3>
-      </div>
-      <div className="h-80">
-        <ResponsiveContainer width="100%" height="100%">
-          <BarChart
-            data={data}
-            margin={{
-              top: 20,
-              right: 30,
-              left: 20,
-              bottom: 5,
-            }}
-          >
-            <CartesianGrid strokeDasharray="3 3" />
-            <XAxis 
-              dataKey="name" 
-              tick={{ fontSize: 12 }}
-              interval={0}
-            />
-            <YAxis 
-              tick={{ fontSize: 12 }}
-              tickFormatter={(value) => FormattingUtils.formatCurrencyCompact(value)}
-            />
-            <Tooltip 
-              formatter={(value, name) => [
-                FormattingUtils.formatCurrency(Number(value ?? 0)),
-                name ?? '',
-              ]}
-              labelFormatter={(label) => String(label ?? '')}
-              contentStyle={{
-                backgroundColor: '#f8f9fa',
-                border: '1px solid #e9ecef',
-                borderRadius: '8px'
-              }}
-            />
-            <Legend />
-            <Bar 
-              dataKey="現在" 
-              fill="#dc2626" 
-              name="現在のコスト"
-              radius={[4, 4, 0, 0]}
-            />
-            <Bar 
-              dataKey="導入後" 
-              fill="#0ea5e9" 
-              name="導入後のコスト"
-              radius={[4, 4, 0, 0]}
-            />
-            <Bar 
-              dataKey="削減額" 
-              fill="#22c55e" 
-              name="年間削減額"
-              radius={[4, 4, 0, 0]}
-            />
-          </BarChart>
-        </ResponsiveContainer>
-      </div>
+    <div className="breakdown">
+      <section className="panel card bars">
+        <h2>年間費用の比較</h2>
+        {([['導入前', current], ['導入後', withSolution]] as const).map(([label, value]) => (
+          <div className="bar" key={label}>
+            <div><span>{label}</span><strong>{money(value)}</strong></div>
+            <div className="track"><span style={{ width: (value / max * 100) + '%' }}/></div>
+          </div>
+        ))}
+        <p className="caption">年間で {money(Math.abs(savings))} {savings < 0 ? '増加' : '削減'}。初期費用と間接的な便益は含みません。</p>
+      </section>
+      <section className="panel card">
+        <h2>投資指標</h2>
+        <dl className="lines">
+          <div><dt>正味現在価値（NPV）</dt><dd>{money(r.npv)}</dd></div>
+          <div><dt>内部収益率（IRR）</dt><dd>{fmt.formatPercentage(r.irr)}</dd></div>
+          <div><dt>その他の年間便益</dt><dd>{money(r.annualOtherBenefits)}</dd></div>
+        </dl>
+        <p className="caption">NPVは年{fmt.formatPercentage(r.discountRate * 100, 0)}で年末の純便益を割り引きます。</p>
+      </section>
     </div>
   );
-};
-
-export default CostComparisonChart;
+}

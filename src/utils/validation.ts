@@ -13,8 +13,11 @@ export class ValidationUtils {
     // (valueAsNumber), which would otherwise slip through the range checks below.
     for (const [section, fields] of Object.entries(inputs)) {
       for (const [key, value] of Object.entries(fields as Record<string, unknown>)) {
-        if (typeof value !== 'string' && !(typeof value === 'number' && Number.isFinite(value))) {
+        if (section === 'basicInfo' && (key === 'productName' || key === 'purpose')) continue;
+        if (typeof value !== 'number' || !Number.isFinite(value)) {
           errors.push({ field: `${section}.${key}`, message: '数値を入力してください' });
+        } else if (Math.abs(value) > Number.MAX_SAFE_INTEGER) {
+          errors.push({ field: `${section}.${key}`, message: '数値が大きすぎます' });
         }
       }
     }
@@ -38,8 +41,8 @@ export class ValidationUtils {
     }
 
     // Human Resources validation
-    if (inputs.humanResources.employeeCount < 1) {
-      errors.push({ field: 'humanResources.employeeCount', message: '従業員数は1以上で入力してください' });
+    if (!Number.isSafeInteger(inputs.humanResources.employeeCount) || inputs.humanResources.employeeCount < 1) {
+      errors.push({ field: 'humanResources.employeeCount', message: '従業員数は1以上の整数で入力してください' });
     }
     if (inputs.humanResources.averageHourlyWage < 0) {
       errors.push({ field: 'humanResources.averageHourlyWage', message: '平均時給は0以上で入力してください' });

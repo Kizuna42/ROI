@@ -22,3 +22,15 @@ describe('FormattingUtils', () => {
     expect(FormattingUtils.formatCurrencyCompact(123.4)).toBe('123円');
   });
 });
+
+it('rounds payback up to whole months before grouping years, allowing for numerical noise', () => {
+  expect(FormattingUtils.formatMonths(23.3)).toBe('2年');
+  expect(FormattingUtils.formatMonths(12.000000000000002)).toBe('1年');
+  expect(FormattingUtils.formatMonths(0)).toBe('回収不要');
+});
+
+it('does not show negative zero or non-finite currency amounts', () => {
+  expect(FormattingUtils.formatCurrency(-0)).toBe(FormattingUtils.formatCurrency(0));
+  expect(FormattingUtils.formatCurrency(Infinity)).toBe('算出不可');
+  expect(FormattingUtils.formatCurrencyCompact(NaN)).toBe('算出不可');
+});

@@ -66,25 +66,21 @@ export class ROICalculator {
       (businessMetrics.reworkRate / 100) * 
       currentAnnualLaborCost;
 
-    // Calculate other benefits
-    const opportunityLossSavings = otherBenefits.opportunityLossReduction;
-    const scalabilitySavings = otherBenefits.scalabilityImprovement;
-
-    // Total annual savings
-    const annualSavings = 
-      laborSavings + 
-      errorCostReduction + 
-      reworkCostReduction + 
-      opportunityLossSavings + 
-      scalabilitySavings;
-
-    // Net annual benefit (savings minus operational costs)
-    const netAnnualBenefit = annualSavings - annualOperationalCost;
+    // Efficiency and quality both draw on the same payroll. Assume distinct
+    // savings up to that ceiling. Opportunity gains do not reduce expenses.
+    const annualCostSavings = Math.min(
+      currentAnnualLaborCost,
+      laborSavings + errorCostReduction + reworkCostReduction,
+    );
+    const annualOtherBenefits = otherBenefits.opportunityLossReduction + otherBenefits.scalabilityImprovement;
+    const annualSavings = annualCostSavings + annualOtherBenefits;
+    const netAnnualBenefit = this.difference(annualSavings, annualOperationalCost);
 
     // Payback period calculation (never recovered when the net benefit is not positive)
     const paybackPeriodMonths = this.calculatePaybackMonths(initialInvestmentTotal, netAnnualBenefit);
 
     // ROI calculations
+    const roi = this.calculateROIPercentage(initialInvestmentTotal, netAnnualBenefit, basicInfo.analysisYears);
     const roi3Year = this.calculateROIPercentage(initialInvestmentTotal, netAnnualBenefit, 3);
     const roi5Year = this.calculateROIPercentage(initialInvestmentTotal, netAnnualBenefit, 5);
 
@@ -110,14 +106,18 @@ export class ROICalculator {
     // Cost comparison
     const costComparison = {
       current: currentTotalAnnualCost,
-      withSolution: currentTotalAnnualCost - annualSavings + annualOperationalCost,
-      savings: annualSavings - annualOperationalCost
+      withSolution: currentAnnualLaborCost - annualCostSavings + currentAnnualAdditionalCosts + annualOperationalCost,
+      savings: this.difference(annualCostSavings, annualOperationalCost)
     };
 
     return {
       initialInvestmentTotal,
       annualOperationalCost,
+      annualCostSavings,
+      annualOtherBenefits,
       annualSavings,
+      discountRate: this.DISCOUNT_RATE,
+      roi,
       netAnnualBenefit,
       paybackPeriodMonths,
       roi3Year,
@@ -130,16 +130,44 @@ export class ROICalculator {
     };
   }
 
-  /**
-   * 複数の削減率（%）を 1 − Π(1 − r_i) で合成し、0〜1 の割合で返す。
-   * 各率は 0〜100% に丸めるため、合成結果が 100% を超えることはない。
-   */
+  static calculateSensitivity(inputs: ROIInputs) {
+    const parameters = [
+      ['operationalCosts', 'monthlySubscription', '月額利用料'],
+      ['initialInvestment', 'systemCost', 'システム導入費'],
+      ['efficiencyGains', 'automationPercentage', '自動化率'],
+      ['qualityImprovements', 'errorReduction', 'エラーの削減率'],
+      ['humanResources', 'employeeCount', '担当者数'],
+    ] as const;
+
+    return parameters.map(([section, parameter, label]) => {
+      const fields: Record<string, number> = { ...inputs[section] };
+      const values = [70, 85, 100, 115, 130].map(percent => {
+        const base = fields[parameter];
+        const value = percent === 100 ? base : base * percent / 100;
+        if (parameter === 'employeeCount') return Math.max(1, Math.round(value));
+        if (parameter === 'automationPercentage' || parameter === 'errorReduction') return Math.min(100, value);
+        return value;
+      });
+      const results = values.map(value => this.calculate({
+        ...inputs,
+        [section]: { ...fields, [parameter]: value },
+      }));
+      return { parameter, label, values, results };
+    });
+  }
+
+  // Avoid subtracting a near-one product from 1 for small savings rates.
   static combineReductionRates(ratesPercent: Array<number | undefined>): number {
-    const remaining = ratesPercent.reduce<number>((acc, rate) => {
+    return ratesPercent.reduce<number>((saved, rate) => {
       const r = typeof rate === 'number' && Number.isFinite(rate) ? Math.min(Math.max(rate, 0), 100) / 100 : 0;
-      return acc * (1 - r);
-    }, 1);
-    return 1 - remaining;
+      return saved + (1 - saved) * r;
+    }, 0);
+  }
+
+  // Cancellation at break-even must not turn a rounding error into income.
+  private static difference(a: number, b: number): number {
+    const delta = a - b;
+    return Math.abs(delta) <= 4 * Number.EPSILON * Math.max(Math.abs(a), Math.abs(b)) ? 0 : delta;
   }
 
   private static calculatePaybackMonths(initialInvestment: number, annualBenefit: number): number {
@@ -159,17 +187,17 @@ export class ROICalculator {
       // ROI is undefined without an investment
       return NaN;
     }
-    return ((totalBenefit - totalCost) / totalCost) * 100;
+    return (this.difference(totalBenefit, totalCost) / totalCost) * 100;
   }
 
   private static calculateNPV(initialInvestment: number, annualBenefit: number, years: number): number {
-    let npv = -initialInvestment;
+    let presentValue = 0;
     
     for (let year = 1; year <= years; year++) {
-      npv += annualBenefit / Math.pow(1 + this.DISCOUNT_RATE, year);
+      presentValue += annualBenefit / Math.pow(1 + this.DISCOUNT_RATE, year);
     }
     
-    return npv;
+    return this.difference(presentValue, initialInvestment);
   }
 
   private static calculateIRR(initialInvestment: number, annualBenefit: number, years: number): number {
@@ -177,6 +205,8 @@ export class ROICalculator {
     if (initialInvestment <= 0 || annualBenefit <= 0 || years < 1) {
       return NaN;
     }
+
+    if (this.difference(annualBenefit * years, initialInvestment) === 0) return 0;
 
     // NPV(r) = -I + Σ B/(1+r)^t is strictly decreasing on r > -1, tends to +∞ as r → -1
     // and to -I < 0 as r → ∞, so exactly one root exists. Bracket it and use
@@ -192,18 +222,11 @@ export class ROICalculator {
       return [f, df];
     };
 
-    let lo = -0.9999999999;
-    let hi = 1;
-    while (npvAndDerivative(hi)[0] > 0) {
-      hi *= 2;
-      if (hi > 1e12) return NaN;
-    }
-    if (!(npvAndDerivative(lo)[0] > 0)) {
-      // No sign change within a representable range
-      return NaN;
-    }
-
-    let irr = Math.min(Math.max(0.1, lo), hi); // Initial guess
+    // The present value of a perpetuity B/r bounds the finite annuity above.
+    let lo = -1;
+    let hi = Math.max(1, annualBenefit / initialInvestment);
+    if (!Number.isFinite(hi)) return NaN;
+    let irr = 0.1;
     const maxIterations = 200;
 
     for (let i = 0; i < maxIterations; i++) {
@@ -219,15 +242,15 @@ export class ROICalculator {
 
       let next = irr - f / df;
       if (!Number.isFinite(next) || next <= lo || next >= hi) {
-        next = (lo + hi) / 2;
+        next = lo + (hi - lo) / 2;
       }
       if (Math.abs(next - irr) <= 1e-15 * Math.max(1, Math.abs(next)) || hi - lo <= 1e-15) {
-        return next * 100;
+        return next > -1 ? next * 100 : NaN;
       }
       irr = next;
     }
 
-    return irr * 100;
+    return NaN;
   }
 
   private static calculateCumulativeSavings(
@@ -236,11 +259,9 @@ export class ROICalculator {
     years: number
   ): number[] {
     const cumulative = [];
-    let total = -initialInvestment;
     
     for (let year = 1; year <= years; year++) {
-      total += annualBenefit;
-      cumulative.push(total);
+      cumulative.push(this.difference(year * annualBenefit, initialInvestment));
     }
     
     return cumulative;
@@ -258,12 +279,7 @@ export class ROICalculator {
   }
 
   static formatCurrency(amount: number): string {
-    return new Intl.NumberFormat('ja-JP', {
-      style: 'currency',
-      currency: 'JPY',
-      minimumFractionDigits: 0,
-      maximumFractionDigits: 0
-    }).format(amount);
+    return FormattingUtils.formatCurrency(amount);
   }
 
   static formatPercentage(value: number, decimals: number = 1): string {
