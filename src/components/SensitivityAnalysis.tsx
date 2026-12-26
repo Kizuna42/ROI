@@ -1,14 +1,15 @@
 import { useState } from 'react';
 import type { ROIInputs } from '../models/DataTypes';
-import { ROICalculator } from '../models/ROICalculator';
+import { ROICalculator, sensitivityParameters } from '../models/ROICalculator';
 import { FormattingUtils as fmt } from '../utils/formatting';
 
 const adjustments = ['−30%', '−15%', '基準', '+15%', '+30%'];
 
 export default function SensitivityAnalysis({ inputs }: { inputs: ROIInputs }) {
   const [selection, setSelection] = useState(0);
-  const rows = ROICalculator.calculateSensitivity(inputs);
-  const { parameter, label, values, results } = rows[selection];
+  const { parameter, label, values, results } = ROICalculator.calculateSensitivityRow(
+    inputs, sensitivityParameters[selection],
+  );
   const amount = (n: number) => {
     if (parameter === 'employeeCount') return fmt.formatNumber(n) + '人';
     if (parameter === 'automationPercentage' || parameter === 'errorReduction') return fmt.formatPercentage(n, 2);
@@ -21,7 +22,7 @@ export default function SensitivityAnalysis({ inputs }: { inputs: ROIInputs }) {
       <p>他の条件を固定して、1項目だけを基準値の70〜130%に変えて比較します。</p>
       <label>変える項目
         <select value={selection} onChange={e => setSelection(Number(e.target.value))}>
-          {rows.map((row, i) => <option value={i} key={row.parameter}>{row.label}</option>)}
+          {sensitivityParameters.map((row, i) => <option value={i} key={row.parameter}>{row.label}</option>)}
         </select>
       </label>
       <table>
