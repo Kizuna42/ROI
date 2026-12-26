@@ -1,6 +1,14 @@
 import { ROIInputs, ROIResults } from './DataTypes';
 import { FormattingUtils } from '../utils/formatting';
 
+export const sensitivityParameters = [
+  { section: 'operationalCosts', parameter: 'monthlySubscription', label: '月額利用料' },
+  { section: 'initialInvestment', parameter: 'systemCost', label: 'システム導入費' },
+  { section: 'efficiencyGains', parameter: 'automationPercentage', label: '自動化率' },
+  { section: 'qualityImprovements', parameter: 'errorReduction', label: 'エラーの削減率' },
+  { section: 'humanResources', parameter: 'employeeCount', label: '担当者数' },
+] as const;
+
 export class ROICalculator {
   private static readonly DISCOUNT_RATE = 0.08; // 8% discount rate for NPV calculations
   private static readonly MONTHS_PER_YEAR = 12;
@@ -131,29 +139,24 @@ export class ROICalculator {
   }
 
   static calculateSensitivity(inputs: ROIInputs) {
-    const parameters = [
-      ['operationalCosts', 'monthlySubscription', '月額利用料'],
-      ['initialInvestment', 'systemCost', 'システム導入費'],
-      ['efficiencyGains', 'automationPercentage', '自動化率'],
-      ['qualityImprovements', 'errorReduction', 'エラーの削減率'],
-      ['humanResources', 'employeeCount', '担当者数'],
-    ] as const;
+    return sensitivityParameters.map(option => this.calculateSensitivityRow(inputs, option));
+  }
 
-    return parameters.map(([section, parameter, label]) => {
-      const fields: Record<string, number> = { ...inputs[section] };
-      const values = [70, 85, 100, 115, 130].map(percent => {
-        const base = fields[parameter];
-        const value = percent === 100 ? base : base * percent / 100;
-        if (parameter === 'employeeCount') return Math.max(1, Math.round(value));
-        if (parameter === 'automationPercentage' || parameter === 'errorReduction') return Math.min(100, value);
-        return value;
-      });
-      const results = values.map(value => this.calculate({
-        ...inputs,
-        [section]: { ...fields, [parameter]: value },
-      }));
-      return { parameter, label, values, results };
+  static calculateSensitivityRow(inputs: ROIInputs, option: typeof sensitivityParameters[number]) {
+    const { section, parameter, label } = option;
+    const fields: Record<string, number> = { ...inputs[section] };
+    const values = [70, 85, 100, 115, 130].map(percent => {
+      const base = fields[parameter];
+      const value = percent === 100 ? base : base * percent / 100;
+      if (parameter === 'employeeCount') return Math.max(1, Math.round(value));
+      if (parameter === 'automationPercentage' || parameter === 'errorReduction') return Math.min(100, value);
+      return value;
     });
+    const results = values.map(value => this.calculate({
+      ...inputs,
+      [section]: { ...fields, [parameter]: value },
+    }));
+    return { parameter, label, values, results };
   }
 
   // Avoid subtracting a near-one product from 1 for small savings rates.
